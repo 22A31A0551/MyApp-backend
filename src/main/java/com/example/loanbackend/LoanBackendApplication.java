@@ -20,16 +20,26 @@ public class LoanBackendApplication {
     }
 
     /**
-     * Ensures legacy NOT NULL constraint on users.email does not block phone-only registration.
+     * Ensures legacy NOT NULL columns on users (e.g. email, role) do not block phone-only registration.
      */
     @Bean
-    ApplicationRunner makeLegacyUserEmailNullable(JdbcTemplate jdbcTemplate) {
+    ApplicationRunner makeLegacyUserColumnsNullable(JdbcTemplate jdbcTemplate) {
         return args -> {
             try {
-                jdbcTemplate.execute("ALTER TABLE users MODIFY COLUMN email VARCHAR(255) NULL DEFAULT NULL");
-                logger.info("Verified legacy users.email column is nullable");
+                var legacyCols = jdbcTemplate.queryForList(
+                        "SELECT COLUMN_NAME, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' " +
+                        "AND COLUMN_NAME NOT IN ('id', 'phone', 'password') " +
+                        "AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NULL"
+                );
+                for (var col : legacyCols) {
+                    String colName = String.valueOf(col.get("COLUMN_NAME"));
+                    String colType = String.valueOf(col.get("COLUMN_TYPE"));
+                    jdbcTemplate.execute("ALTER TABLE users MODIFY COLUMN `" + colName + "` " + colType + " NULL DEFAULT NULL");
+                    logger.info("Made legacy users.{} ({}) nullable", colName, colType);
+                }
             } catch (Exception e) {
-                logger.debug("Skipping users.email column migration: {}", e.getMessage());
+                logger.debug("Skipping legacy users column migration: {}", e.getMessage());
             }
         };
     }
